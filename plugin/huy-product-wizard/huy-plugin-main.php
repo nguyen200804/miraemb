@@ -2803,11 +2803,17 @@ function hn_render_upload_log_page()
             </thead>
             <tbody>
                 <?php
+                $rows = array_values(array_filter($log, function ($r) use ($filter) {
+                    return !$filter || (($r['source'] ?? '') === $filter);
+                }));
+                $per_page = 20;
+                $total_rows = count($rows);
+                $total_pages = max(1, (int) ceil($total_rows / $per_page));
+                $paged = isset($_GET['paged']) ? max(1, (int) $_GET['paged']) : 1;
+                $paged = min($paged, $total_pages);
+                $rows = array_slice($rows, ($paged - 1) * $per_page, $per_page);
                 $shown = 0;
-                foreach ($log as $r) {
-                    if ($filter && ($r['source'] ?? '') !== $filter) {
-                        continue;
-                    }
+                foreach ($rows as $r) {
                     $shown++;
                     $time = isset($r['ms']) ? (int) $r['ms'] . ' ms' : (isset($r['secs']) ? (int) $r['secs'] . ' s' : '');
                     $extra = [];
@@ -2847,10 +2853,27 @@ function hn_render_upload_log_page()
                     </tr>
                 <?php } ?>
                 <?php if (!$shown) { ?>
-                    <tr><td colspan="9">Chưa có dữ liệu.</td></tr>
+                    <tr><td colspan="10">Chưa có dữ liệu.</td></tr>
                 <?php } ?>
             </tbody>
         </table>
+
+        <?php
+        $pager = paginate_links([
+            'base' => add_query_arg('paged', '%#%', $filter ? add_query_arg('src', $filter, $base) : $base),
+            'format' => '',
+            'current' => $paged,
+            'total' => $total_pages,
+            'prev_text' => '&laquo;',
+            'next_text' => '&raquo;',
+        ]);
+        ?>
+        <div class="tablenav bottom">
+            <div class="tablenav-pages">
+                <span class="displaying-num"><?php echo (int) $total_rows; ?> dòng — trang <?php echo (int) $paged; ?>/<?php echo (int) $total_pages; ?></span>
+                <?php if ($pager) { echo '<span class="pagination-links">' . $pager . '</span>'; } ?>
+            </div>
+        </div>
     </div>
     <?php
 }
