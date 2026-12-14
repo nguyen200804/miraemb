@@ -1,0 +1,217 @@
+/* ===== TỔNG QUAN ===== */
+.kiotviet-sync-wrap {
+    max-width: 1000px;
+    margin-top: 25px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+}
+
+/* Khung cấu hình rộng rãi, ghi đè class .card của WordPress core nhờ tính specificity cao hơn */
+.kiotviet-sync-wrap .card {
+    max-width: 100%;
+    width: 100%;
+    box-sizing: border-box;
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+    padding: 30px;
+    margin-top: 0px;
+    margin-bottom: 25px;
+}
+
+/* ===== PHÂN CHIA BẢNG BIỂU ===== */
+.kiotviet-sync-wrap .form-table {
+    margin-top: 10px;
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.kiotviet-sync-wrap .form-table tr {
+    border-bottom: 1px solid #f0f0f1;
+}
+
+.kiotviet-sync-wrap .form-table tr:last-child {
+    border-bottom: none;
+}
+
+.kiotviet-sync-wrap .form-table th {
+    width: 280px;
+    padding: 20px 10px 20px 0;
+    font-weight: 600;
+    color: #1d2327;
+    vertical-align: top;
+}
+
+.kiotviet-sync-wrap .form-table td {
+    padding: 20px 10px;
+    vertical-align: top;
+}
+
+/* ===== CÁC TRƯỜNG NHẬP LIỆU ===== */
+.kiotviet-sync-wrap input[type="text"],
+.kiotviet-sync-wrap input[type="password"],
+.kiotviet-sync-wrap select {
+    border: 1px solid #8c8f94;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 14px;
+    max-width: 500px;
+    width: 100%;
+    transition: all 0.2s ease;
+    background: #fff;
+}
+
+.kiotviet-sync-wrap input[type="text"]:focus,
+.kiotviet-sync-wrap input[type="password"]:focus,
+.kiotviet-sync-wrap select:focus {
+    border-color: #2271b1;
+    box-shadow: 0 0 0 1px #2271b1;
+    outline: none;
+}
+
+/* ===== NÚT BẤM (GHI ĐÈ BẰNG SPECIFICITY CAO HƠN .wp-core-ui .button) ===== */
+.wp-core-ui .kiotviet-sync-wrap .button,
+.wp-core-ui .kiotviet-sync-wrap input[type="submit"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    border-radius: 6px;
+    padding: 8px 18px;
+    font-weight: 500;
+    height: auto;
+    line-height: 1.4;
+    transition: all 0.2s ease;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.wp-core-ui .kiotviet-sync-wrap .button:hover,
+.wp-core-ui .kiotviet-sync-wrap input[type="submit"]:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12);
+}
+
+.wp-core-ui .kiotviet-sync-wrap .button-primary,
+.wp-core-ui .kiotviet-sync-wrap input[type="submit"] {
+    background: #2271b1;
+    border-color: #2271b1;
+    color: #fff;
+}
+
+.wp-core-ui .kiotviet-sync-wrap .button-primary:hover,
+.wp-core-ui .kiotviet-sync-wrap input[type="submit"]:hover {
+    background: #135e96;
+    border-color: #135e96;
+}
+
+.wp-core-ui .kiotviet-sync-wrap .button-secondary {
+    background: #f6f7f7;
+    border-color: #2271b1;
+    color: #2271b1;
+}
+
+.wp-core-ui .kiotviet-sync-wrap .button-secondary:hover {
+    background: #fff;
+    color: #135e96;
+    border-color: #135e96;
+}
+
+/* ===== TAB ĐIỀU HƯỚNG ===== */
+.kiotviet-sync-wrap .nav-tab-wrapper {
+    margin: 20px 0 25px 0;
+    border-bottom: 2px solid #c3c4c7;
+    background: #f6f7f7;
+    padding: 0;
+    border-radius: 8px 8px 0 0;
+}
+
+.kiotviet-sync-wrap .nav-tab {
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    padding: 12px 22px;
+    margin: 0 2px 0 0;
+    border: none;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    font-weight: 500;
+    color: #646970;
+    position: relative;
+    top: 0;
+    text-decoration: none;
+    font-size: 14px;
+}
+
+.kiotviet-sync-wrap .nav-tab:hover {
+    background-color: #fff;
+    color: #2271b1;
+    border-bottom-color: #2271b1;
+}
+
+.kiotviet-sync-wrap .nav-tab-active {
+    background-color: #fff;
+    color: #2271b1;
+    border-bottom-color: #2271b1;
+    font-weight: 600;
+    box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.05);
+}
+
+/* ===== PHẦN MÔ TẢ ===== */
+.kiotviet-sync-wrap .description {
+    margin-top: 8px;
+    color: #646970;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+/* ===== BẢNG NHẬT KÝ (LOGS) ===== */
+.kiotviet-sync-wrap table.wp-list-table {
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    border: 1px solid #c3c4c7;
+}
+
+.kiotviet-sync-wrap table thead th {
+    background: #f6f7f7;
+    font-weight: 600;
+    color: #1d2327;
+    padding: 14px 15px;
+    border-bottom: 2px solid #c3c4c7;
+    font-size: 13px;
+}
+
+.kiotviet-sync-wrap table tbody td {
+    padding: 12px 15px;
+    vertical-align: middle;
+    font-size: 13px;
+}
+
+.kiotviet-sync-wrap table tbody tr {
+    transition: background-color 0.2s ease;
+}
+
+.kiotviet-sync-wrap table tbody tr:hover {
+    background-color: #f6f7f7;
+}
+
+.kiotviet-sync-wrap table tbody tr:nth-child(even) {
+    background-color: #fafafa;
+}
+
+.kiotviet-sync-wrap table tbody tr:nth-child(even):hover {
+    background-color: #f0f0f1;
+}
+
+/* ===== HỘP WEBHOOK URL ===== */
+.kiotviet-sync-wrap .webhook-url-box {
+    font-size: 13px;
+    color: #1d2327;
+    background: #f6f7f7;
+    padding: 12px 15px;
+    border-radius: 6px;
+    border: 1px solid #c3c4c7;
+    border-left: 4px solid #2271b1;
+    font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+    margin-top: 5px;
+    word-break: break-all;
+}
