@@ -5042,7 +5042,7 @@ add_shortcode('product_custom_tabs', function ($atts) {
     var MAX_PIXELS = 4000000;     // ~4MP
     var MAX_BYTES = 900 * 1024;   // dung lượng mục tiêu của ảnh upload
     var MIN_SIDE = 900;
-    var TIMEOUT_MS = 25000;       // timeout mỗi lần thử
+    var TIMEOUTS = [10000, 15000, 25000]; // timeout tăng dần theo lần thử (kết nối treo thì hủy sớm, mở kết nối mới)
     var MAX_RETRY = 2;            // tổng 3 lần thử
 
     // ---- 1. toBlob: thu nhỏ ảnh, tối đa 3 lần mã hóa PNG ----
@@ -5218,7 +5218,7 @@ add_shortcode('product_custom_tabs', function ($atts) {
 
         function attempt(n, body) {
             var ctrl = ('AbortController' in window) ? new AbortController() : null;
-            var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, TIMEOUT_MS) : null;
+            var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, TIMEOUTS[Math.min(n, TIMEOUTS.length - 1)]) : null;
             var o = Object.assign({}, opts, { credentials: 'same-origin', body: body });
             if (ctrl) o.signal = ctrl.signal;
 
