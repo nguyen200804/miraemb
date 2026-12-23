@@ -344,6 +344,63 @@
         if (rb3.y < bounds.minY) {
             obj.y += bounds.minY - rb3.y;
         }
+        if (bounds.active) {
+            const rawR = parseFloat(HN_WIZARD.patchBorderRadius) || 0;
+            const r = Math.min(Math.max(0, rawR), bounds.w / 2, bounds.h / 2);
+            if (r > 0) {
+                for (let pass = 0; pass < 2; pass++) {
+                    const corners = getObjectCorners(obj);
+                    for (let i = 0; i < corners.length; i++) {
+                        const px = corners[i].x;
+                        const py = corners[i].y;
+                        let shiftX = 0;
+                        let shiftY = 0;
+                        if (px < bounds.minX + r && py < bounds.minY + r) {
+                            const dx = (bounds.minX + r) - px;
+                            const dy = (bounds.minY + r) - py;
+                            const dist = Math.hypot(dx, dy);
+                            if (dist > r && dist > 0) {
+                                const factor = 1 - r / dist;
+                                shiftX = dx * factor;
+                                shiftY = dy * factor;
+                            }
+                        } else if (px > bounds.maxX - r && py < bounds.minY + r) {
+                            const dx = px - (bounds.maxX - r);
+                            const dy = (bounds.minY + r) - py;
+                            const dist = Math.hypot(dx, dy);
+                            if (dist > r && dist > 0) {
+                                const factor = 1 - r / dist;
+                                shiftX = -dx * factor;
+                                shiftY = dy * factor;
+                            }
+                        } else if (px < bounds.minX + r && py > bounds.maxY - r) {
+                            const dx = (bounds.minX + r) - px;
+                            const dy = py - (bounds.maxY - r);
+                            const dist = Math.hypot(dx, dy);
+                            if (dist > r && dist > 0) {
+                                const factor = 1 - r / dist;
+                                shiftX = dx * factor;
+                                shiftY = -dy * factor;
+                            }
+                        } else if (px > bounds.maxX - r && py > bounds.maxY - r) {
+                            const dx = px - (bounds.maxX - r);
+                            const dy = py - (bounds.maxY - r);
+                            const dist = Math.hypot(dx, dy);
+                            if (dist > r && dist > 0) {
+                                const factor = 1 - r / dist;
+                                shiftX = -dx * factor;
+                                shiftY = -dy * factor;
+                            }
+                        }
+                        if (shiftX !== 0 || shiftY !== 0) {
+                            obj.x += shiftX;
+                            obj.y += shiftY;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
     }
     function getUsedIconColors(excludeObj = null) {
         const sides = typeof hasTwoSides !== "undefined" && hasTwoSides ? ["front", "back"] : ["front"];
@@ -2220,15 +2277,6 @@
             }
             ctx.restore();
         }
-        const designBounds = getDesignAreaBounds(ratio, ratio2);
-        if (!isExporting && designBounds.active) {
-            ctx.save();
-            ctx.strokeStyle = "rgba(0, 124, 186, 0.85)";
-            ctx.lineWidth = isMobile ? 2 : 1.5;
-            ctx.setLineDash([6, 4]);
-            ctx.strokeRect(designBounds.minX, designBounds.minY, designBounds.w, designBounds.h);
-            ctx.restore();
-        }
     }
     function findObjectAt(x2, y2) {
         for (let diff = currentObjects.length - 1; diff >= 0; diff--) {
@@ -3849,6 +3897,11 @@
                         render();
                         showTextToolbar(selectedObject);
                     } else if (selectedObject && selectedObject.type === "image" && selectedObject.isSvg && selectedObject.svgText) {
+                        if (!canUseIconColor(window.__SELECTED_COLOR_HEX, selectedObject)) {
+                            alert("Mỗi sản phẩm chỉ được chọn tối đa 2 màu cho icon.");
+                            closeAllPopovers();
+                            return;
+                        }
                         try {
                             const dOMParser = new DOMParser();
                             const value = dOMParser.parseFromString(selectedObject.svgText, "image/svg+xml");

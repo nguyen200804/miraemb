@@ -7047,7 +7047,7 @@ function hn_wizard_product_meta_box_cb($post)
                         <label style="display:block; font-size:11px;">Chiều cao (%)</label>
                         <input type="number" step="0.01" name="hn_patch_h" value="<?php echo esc_attr($patch_h); ?>" style="width:80px;" placeholder="Ví dụ: 15">
                     </div>
-                    <div class="hn-patch-only-field" <?php echo ($design_style !== 'patch') ? 'style="display:none;"' : ''; ?>>
+                    <div>
                         <label style="display:block; font-size:11px;">Bo góc (px)</label>
                         <input type="number" step="1" name="hn_patch_border_radius" value="<?php echo esc_attr($patch_border_radius); ?>" style="width:80px;" placeholder="Ví dụ: 12">
                     </div>
