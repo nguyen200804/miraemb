@@ -349,7 +349,7 @@
         const sides = typeof hasTwoSides !== "undefined" && hasTwoSides ? ["front", "back"] : ["front"];
         const colors = [];
         sides.forEach(side => {
-            const list = objectsBySide[side] || [];
+            const list = side === currentSide ? currentObjects : (objectsBySide[side] || []);
             list.forEach(obj => {
                 if (obj && obj !== excludeObj && obj.type === "image" && !obj.isVariationGraphic && !obj.is_fixed && obj.isSvg) {
                     const c = (obj.color || "").trim().toLowerCase();
@@ -373,7 +373,7 @@
         const sides = typeof hasTwoSides !== "undefined" && hasTwoSides ? ["front", "back"] : ["front"];
         let count = 0;
         sides.forEach(side => {
-            const list = objectsBySide[side] || [];
+            const list = side === currentSide ? currentObjects : (objectsBySide[side] || []);
             list.forEach(obj => {
                 if (obj && obj.type === "image" && !obj.isVariationGraphic && !obj.is_fixed) {
                     count++;
@@ -410,7 +410,8 @@
             noticeEl = document.createElement("div");
             noticeEl.id = "hn-extra-icon-notice";
             noticeEl.style.cssText = "margin:8px 0 4px;padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.4;display:none;";
-            const stepButtons = step3Panel.querySelector(".step-buttons");
+            const stepButtonsList = step3Panel.querySelectorAll(".step-buttons");
+            const stepButtons = stepButtonsList.length ? stepButtonsList[stepButtonsList.length - 1] : null;
             if (stepButtons && stepButtons.parentNode) {
                 stepButtons.parentNode.insertBefore(noticeEl, stepButtons);
             } else {

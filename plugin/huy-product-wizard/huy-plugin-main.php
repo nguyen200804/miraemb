@@ -3395,8 +3395,10 @@ function hn_ajax_add_to_cart_handler_v2()
     }
 
     // Tính phụ thu thêm icon (mặc định miễn phí 2 icon đầu, từ icon thứ 3 trở đi +10.000đ/icon hoặc theo cấu hình)
-    $free_icon_limit = absint(get_option('hn_extra_icon_free_limit', 2));
-    $extra_icon_unit_price = absint(get_option('hn_extra_icon_price', 10000));
+    $raw_free_limit = get_option('hn_extra_icon_free_limit', '');
+    $free_icon_limit = ($raw_free_limit === '' || $raw_free_limit === false) ? 2 : absint($raw_free_limit);
+    $raw_extra_price = get_option('hn_extra_icon_price', '');
+    $extra_icon_unit_price = ($raw_extra_price === '' || $raw_extra_price === false) ? 10000 : absint($raw_extra_price);
     $posted_icon_count = isset($_POST['_custom_total_icon_count']) ? absint($_POST['_custom_total_icon_count']) : 0;
     $json_icon_count = 0;
 
@@ -5090,9 +5092,9 @@ add_shortcode('product_custom_tabs', function ($atts) {
 
             'icons' => $icon_map,
 
-            'extraIconFreeLimit' => absint(get_option('hn_extra_icon_free_limit', 2)),
+            'extraIconFreeLimit' => (get_option('hn_extra_icon_free_limit', '') === '' || get_option('hn_extra_icon_free_limit', '') === false) ? 2 : absint(get_option('hn_extra_icon_free_limit', 2)),
 
-            'extraIconPrice' => absint(get_option('hn_extra_icon_price', 10000)),
+            'extraIconPrice' => (get_option('hn_extra_icon_price', '') === '' || get_option('hn_extra_icon_price', '') === false) ? 10000 : absint(get_option('hn_extra_icon_price', 10000)),
 
         ];
 
