@@ -285,6 +285,210 @@
     }
     preloadFonts();
     const iconsColorable = !!HN_WIZARD.iconsColorable || HN_WIZARD.designStyle === "patch";
+    function getDesignAreaBounds(canvasW, canvasH) {
+        if (HN_WIZARD.designStyle === "direct" && HN_WIZARD.directDesignMode === "bounded") {
+            const xPct = parseFloat(HN_WIZARD.patchX) || 0;
+            const yPct = parseFloat(HN_WIZARD.patchY) || 0;
+            const wPct = parseFloat(HN_WIZARD.patchW) || 0;
+            const hPct = parseFloat(HN_WIZARD.patchH) || 0;
+            if (wPct > 0 && hPct > 0) {
+                const minX = Math.max(0, xPct / 100 * canvasW);
+                const minY = Math.max(0, yPct / 100 * canvasH);
+                const maxX = Math.min(canvasW, minX + wPct / 100 * canvasW);
+                const maxY = Math.min(canvasH, minY + hPct / 100 * canvasH);
+                if (maxX > minX && maxY > minY) {
+                    return {
+                        active: true,
+                        minX,
+                        minY,
+                        maxX,
+                        maxY,
+                        w: maxX - minX,
+                        h: maxY - minY
+                    };
+                }
+            }
+        }
+        return {
+            active: false,
+            minX: 0,
+            minY: 0,
+            maxX: canvasW,
+            maxY: canvasH,
+            w: canvasW,
+            h: canvasH
+        };
+    }
+    function clampObjectToBounds(obj, bounds) {
+        if (!obj || obj.is_fixed || !bounds) {
+            return;
+        }
+        const rb1 = getRotatedBounds(obj);
+        if (rb1.x < bounds.minX) {
+            obj.x += bounds.minX - rb1.x;
+        }
+        if (rb1.y < bounds.minY) {
+            obj.y += bounds.minY - rb1.y;
+        }
+        const rb2 = getRotatedBounds(obj);
+        if (rb2.x + rb2.w > bounds.maxX) {
+            obj.x -= rb2.x + rb2.w - bounds.maxX;
+        }
+        if (rb2.y + rb2.h > bounds.maxY) {
+            obj.y -= rb2.y + rb2.h - bounds.maxY;
+        }
+        const rb3 = getRotatedBounds(obj);
+        if (rb3.x < bounds.minX) {
+            obj.x += bounds.minX - rb3.x;
+        }
+        if (rb3.y < bounds.minY) {
+            obj.y += bounds.minY - rb3.y;
+        }
+    }
+    function getUsedIconColors(excludeObj = null) {
+        const sides = typeof hasTwoSides !== "undefined" && hasTwoSides ? ["front", "back"] : ["front"];
+        const colors = [];
+        sides.forEach(side => {
+            const list = objectsBySide[side] || [];
+            list.forEach(obj => {
+                if (obj && obj !== excludeObj && obj.type === "image" && !obj.isVariationGraphic && !obj.is_fixed && obj.isSvg) {
+                    const c = (obj.color || "").trim().toLowerCase();
+                    if (c && !colors.includes(c)) {
+                        colors.push(c);
+                    }
+                }
+            });
+        });
+        return colors;
+    }
+    function canUseIconColor(hex, targetObj = null) {
+        const norm = (hex || "").trim().toLowerCase();
+        if (!norm) {
+            return true;
+        }
+        const used = getUsedIconColors(targetObj);
+        return used.length < 2 || used.includes(norm);
+    }
+    function getIconObjectsCount() {
+        const sides = typeof hasTwoSides !== "undefined" && hasTwoSides ? ["front", "back"] : ["front"];
+        let count = 0;
+        sides.forEach(side => {
+            const list = objectsBySide[side] || [];
+            list.forEach(obj => {
+                if (obj && obj.type === "image" && !obj.isVariationGraphic && !obj.is_fixed) {
+                    count++;
+                }
+            });
+        });
+        return count;
+    }
+    function getExtraIconPricing() {
+        const freeLimit = HN_WIZARD.extraIconFreeLimit !== undefined ? Math.max(0, Number(HN_WIZARD.extraIconFreeLimit) || 0) : 2;
+        const unitPrice = HN_WIZARD.extraIconPrice !== undefined ? Math.max(0, Number(HN_WIZARD.extraIconPrice) || 0) : 10000;
+        const totalIcons = getIconObjectsCount();
+        const extraCount = Math.max(0, totalIcons - freeLimit);
+        const extraFee = unitPrice > 0 ? extraCount * unitPrice : 0;
+        return {
+            totalIcons,
+            freeLimit,
+            extraCount,
+            unitPrice,
+            extraFee
+        };
+    }
+    function formatVnd(amount) {
+        return Number(amount || 0).toLocaleString("vi-VN") + "₫";
+    }
+    function updateExtraIconNotice() {
+        const pricing = getExtraIconPricing();
+        const step3Panel = document.querySelector(".step-panel[data-step=\"3\"]");
+        if (!step3Panel) {
+            return;
+        }
+        let noticeEl = document.getElementById("hn-extra-icon-notice");
+        if (!noticeEl) {
+            noticeEl = document.createElement("div");
+            noticeEl.id = "hn-extra-icon-notice";
+            noticeEl.style.cssText = "margin:8px 0 4px;padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.4;display:none;";
+            const stepButtons = step3Panel.querySelector(".step-buttons");
+            if (stepButtons && stepButtons.parentNode) {
+                stepButtons.parentNode.insertBefore(noticeEl, stepButtons);
+            } else {
+                step3Panel.appendChild(noticeEl);
+            }
+        }
+        if (pricing.unitPrice <= 0 || pricing.totalIcons <= 0) {
+            noticeEl.style.display = "none";
+            return;
+        }
+        noticeEl.style.display = "block";
+        if (pricing.extraCount > 0) {
+            noticeEl.style.background = "#fff4e5";
+            noticeEl.style.border = "1px solid #f5c27a";
+            noticeEl.style.color = "#7a4100";
+            noticeEl.innerHTML = "Đã chọn <strong>" + pricing.totalIcons + "</strong> icon — Phụ thu thêm <strong>" + pricing.extraCount + "</strong> icon: <strong>+" + formatVnd(pricing.extraFee) + "</strong> <span style=\"opacity:.85\">(" + formatVnd(pricing.unitPrice) + "/icon từ icon thứ " + (pricing.freeLimit + 1) + ")</span>";
+        } else {
+            noticeEl.style.background = "#f5f5f5";
+            noticeEl.style.border = "1px solid #e0e0e0";
+            noticeEl.style.color = "#555";
+            noticeEl.innerHTML = "Đã chọn <strong>" + pricing.totalIcons + "/" + pricing.freeLimit + "</strong> icon miễn phí <span style=\"opacity:.85\">(từ icon thứ " + (pricing.freeLimit + 1) + ": +" + formatVnd(pricing.unitPrice) + "/icon)</span>";
+        }
+    }
+    function confirmExtraIconPopup(nextIndex, unitPrice, totalExtraAfter, freeLimit) {
+        return new Promise(resolve => {
+            let overlay = document.getElementById("hn-extra-icon-modal-overlay");
+            if (overlay) {
+                overlay.remove();
+            }
+            overlay = document.createElement("div");
+            overlay.id = "hn-extra-icon-modal-overlay";
+            overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:999999;display:flex;align-items:center;justify-content:center;padding:16px;";
+
+            const box = document.createElement("div");
+            box.style.cssText = "background:#fff;border-radius:14px;max-width:400px;width:100%;padding:22px 20px;box-shadow:0 12px 32px rgba(0,0,0,0.22);text-align:center;font-family:inherit;color:#2c1e16;";
+
+            const title = document.createElement("div");
+            title.style.cssText = "font-size:17px;font-weight:700;margin-bottom:10px;color:#452a15;";
+            title.textContent = "Thông báo phụ thu thêm icon";
+
+            const desc = document.createElement("p");
+            desc.style.cssText = "font-size:14px;line-height:1.5;margin:0 0 18px;color:#4a3b32;";
+            desc.innerHTML = "Sản phẩm miễn phí <strong>" + freeLimit + "</strong> icon đầu tiên.<br>Khi thêm <strong>icon thứ " + nextIndex + "</strong>, phụ thu thêm <strong>+" + formatVnd(unitPrice) + "</strong>/icon" + (nextIndex > freeLimit + 1 ? " (tổng phụ thu: <strong>+" + formatVnd(totalExtraAfter) + "</strong>)" : "") + ".<br>Bạn có đồng ý thêm không?";
+
+            const actions = document.createElement("div");
+            actions.style.cssText = "display:flex;gap:10px;justify-content:center;";
+
+            const btnDecline = document.createElement("button");
+            btnDecline.type = "button";
+            btnDecline.textContent = "Từ chối";
+            btnDecline.style.cssText = "flex:1;padding:10px 16px;border-radius:8px;border:1px solid #c5b8b0;background:#f5f3f1;color:#452a15;font-weight:600;font-size:14px;cursor:pointer;";
+
+            const btnAccept = document.createElement("button");
+            btnAccept.type = "button";
+            btnAccept.textContent = "Đồng ý";
+            btnAccept.style.cssText = "flex:1;padding:10px 16px;border-radius:8px;border:none;background:#452a15;color:#fff;font-weight:600;font-size:14px;cursor:pointer;";
+
+            const cleanup = result => {
+                overlay.remove();
+                resolve(result);
+            };
+            btnDecline.addEventListener("click", () => cleanup(false));
+            btnAccept.addEventListener("click", () => cleanup(true));
+            overlay.addEventListener("click", ev => {
+                if (ev.target === overlay) {
+                    cleanup(false);
+                }
+            });
+
+            actions.appendChild(btnDecline);
+            actions.appendChild(btnAccept);
+            box.appendChild(title);
+            box.appendChild(desc);
+            box.appendChild(actions);
+            overlay.appendChild(box);
+            document.body.appendChild(overlay);
+        });
+    }
     let previousVariationId = null;
     let pendingUploadSlotId = null;
     const fixedSlotsInterface = document.getElementById("fixed-slots-interface");
@@ -651,6 +855,7 @@
         selectedObject = null;
         hideTextToolbar();
         render();
+        updateExtraIconNotice();
     }
     const tbDelete = document.getElementById("tb-delete");
     if (tbDelete) {
@@ -1527,6 +1732,7 @@
             selectedObject = null;
             hideTextToolbar();
             render();
+            updateExtraIconNotice();
             e.preventDefault();
         }
     });
@@ -2013,6 +2219,15 @@
             }
             ctx.restore();
         }
+        const designBounds = getDesignAreaBounds(ratio, ratio2);
+        if (!isExporting && designBounds.active) {
+            ctx.save();
+            ctx.strokeStyle = "rgba(0, 124, 186, 0.85)";
+            ctx.lineWidth = isMobile ? 2 : 1.5;
+            ctx.setLineDash([6, 4]);
+            ctx.strokeRect(designBounds.minX, designBounds.minY, designBounds.w, designBounds.h);
+            ctx.restore();
+        }
     }
     function findObjectAt(x2, y2) {
         for (let diff = currentObjects.length - 1; diff >= 0; diff--) {
@@ -2166,16 +2381,19 @@
                     product2 = product / ratio5;
                 }
             }
-            if (product > ratio * 0.9 || product2 > ratio2 * 0.9) {
-                if (product > ratio * 0.9) {
-                    product = ratio * 0.9;
-                    product2 = product / ratio5;
-                }
-                if (product2 > ratio2 * 0.9) {
-                    product2 = ratio2 * 0.9;
-                    product = product2 * ratio5;
-                }
+        const designBounds = getDesignAreaBounds(ratio, ratio2);
+        const maxW = designBounds.active ? designBounds.w : ratio * 0.9;
+        const maxH = designBounds.active ? designBounds.h : ratio2 * 0.9;
+        if (product > maxW || product2 > maxH) {
+            if (product > maxW) {
+                product = maxW;
+                product2 = product / ratio5;
             }
+            if (product2 > maxH) {
+                product2 = maxH;
+                product = product2 * ratio5;
+            }
+        }
             obj.w = product;
             obj.h = product2;
             obj.x = centerX - product / 2;
@@ -2229,19 +2447,8 @@
             obj.x = centerX - width2 / 2;
             obj.y = centerY - sum2 / 2;
         }
-        const rotatedBounds = getRotatedBounds(obj);
-        if (rotatedBounds.x < 0) {
-            obj.x += -rotatedBounds.x;
-        }
-        if (rotatedBounds.y < 0) {
-            obj.y += -rotatedBounds.y;
-        }
-        if (rotatedBounds.x + rotatedBounds.w > ratio) {
-            obj.x -= rotatedBounds.x + rotatedBounds.w - ratio;
-        }
-        if (rotatedBounds.y + rotatedBounds.h > ratio2) {
-            obj.y -= rotatedBounds.y + rotatedBounds.h - ratio2;
-        }
+        const designBounds = getDesignAreaBounds(ratio, ratio2);
+        clampObjectToBounds(obj, designBounds);
         if (obj.type === "text") {
             showTextToolbar(obj);
         }
@@ -2694,6 +2901,9 @@
                 selectedObject.scale = product;
                 clampImagePan(selectedObject);
             } else {
+                const designBounds = getDesignAreaBounds(ratio, ratio2);
+                const maxW = designBounds.active ? designBounds.w : ratio * 0.9;
+                const maxH = designBounds.active ? designBounds.h : ratio2 * 0.9;
                 selectedObject.angle = pinchState.base.angle + diff;
                 if (selectedObject.type === "image") {
                     let product = pinchState.base.w * ratio3;
@@ -2705,12 +2915,12 @@
                     if (product2 < minObjectSize) {
                         product2 = minObjectSize;
                     }
-                    if (product > ratio * 0.9) {
-                        product = ratio * 0.9;
+                    if (product > maxW) {
+                        product = maxW;
                         product2 = product / ratio4;
                     }
-                    if (product2 > ratio2 * 0.9) {
-                        product2 = ratio2 * 0.9;
+                    if (product2 > maxH) {
+                        product2 = maxH;
                         product = product2 * ratio4;
                     }
                     selectedObject.w = product;
@@ -2720,6 +2930,7 @@
                     product = Math.max(8, Math.min(300, Math.round(product)));
                     selectedObject.size = product;
                 }
+                clampObjectToBounds(selectedObject, designBounds);
             }
             render();
             showTextToolbar(selectedObject);
@@ -2732,6 +2943,7 @@
             const centerY = rotatedBounds.y + rotatedBounds.h / 2;
             const angleDeg = Math.atan2(canvasPoint2 - centerY, canvasPoint - centerX) * 180 / Math.PI - dragState.offset;
             selectedObject.angle = Math.round(angleDeg * 10) / 10;
+            clampObjectToBounds(selectedObject, getDesignAreaBounds(ratio, ratio2));
             render();
             showTextToolbar(selectedObject);
             e.preventDefault();
@@ -2813,19 +3025,7 @@
             }
             selectedObject.x = value;
             selectedObject.y = value2;
-            const rotatedBounds = getRotatedBounds(selectedObject);
-            if (rotatedBounds.x < 0) {
-                selectedObject.x += -rotatedBounds.x;
-            }
-            if (rotatedBounds.y < 0) {
-                selectedObject.y += -rotatedBounds.y;
-            }
-            if (rotatedBounds.x + rotatedBounds.w > ratio) {
-                selectedObject.x -= rotatedBounds.x + rotatedBounds.w - ratio;
-            }
-            if (rotatedBounds.y + rotatedBounds.h > ratio2) {
-                selectedObject.y -= rotatedBounds.y + rotatedBounds.h - ratio2;
-            }
+            clampObjectToBounds(selectedObject, getDesignAreaBounds(ratio, ratio2));
             render();
             showTextToolbar(selectedObject);
             e.preventDefault();
@@ -3016,6 +3216,10 @@
         const value = txtInput.value;
         if (editingTextObject) {
             editingTextObject.text = value;
+            const devicePixelRatio = window.devicePixelRatio || 1;
+            const ratio = productCanvas.width / devicePixelRatio;
+            const ratio2 = productCanvas.height / devicePixelRatio;
+            clampObjectToBounds(editingTextObject, getDesignAreaBounds(ratio, ratio2));
             txtInput.value = "";
             document.getElementById("btn-add-text").textContent = "Thêm Text";
             editingTextObject = null;
@@ -3038,9 +3242,15 @@
             const devicePixelRatio = window.devicePixelRatio || 1;
             const ratio = productCanvas.width / devicePixelRatio;
             const ratio2 = productCanvas.height / devicePixelRatio;
-            const measureText2 = measureText(obj);
-            obj.x = ratio / 2 - measureText2.w / 2;
-            obj.y = ratio2 / 2 - measureText2.h / 2;
+            const designBounds = getDesignAreaBounds(ratio, ratio2);
+            let measureText2 = measureText(obj);
+            if (designBounds.active && measureText2.w > designBounds.w * 0.9 && measureText2.w > 0) {
+                obj.size = Math.max(8, Math.floor(obj.size * (designBounds.w * 0.9) / measureText2.w));
+                measureText2 = measureText(obj);
+            }
+            obj.x = designBounds.minX + designBounds.w / 2 - measureText2.w / 2;
+            obj.y = designBounds.minY + designBounds.h / 2 - measureText2.h / 2;
+            clampObjectToBounds(obj, designBounds);
             currentObjects.push(obj);
             selectedObject = obj;
             showTextToolbar(obj);
@@ -3248,7 +3458,11 @@
                 return "";
             }
         }();
-        const value2 = HN_WIZARD.designStyle === "patch" && value ? value : window.__SELECTED_COLOR_HEX || "#ffffff";
+        const rawInitialColor = HN_WIZARD.designStyle === "patch" && value ? value : window.__SELECTED_COLOR_HEX || "#ffffff";
+        const usedIconColors = getUsedIconColors(null);
+        const value2 = (HN_WIZARD.designStyle !== "patch" && svgText && iconsColorable && usedIconColors.length >= 2 && !usedIconColors.includes(rawInitialColor.trim().toLowerCase()))
+            ? usedIconColors[0]
+            : rawInitialColor;
         let value3 = url2;
         let value4 = svgText;
         if (svgText && iconsColorable) {
@@ -3280,13 +3494,31 @@
         }
         img2.onload = function () {
             const ratio = img2.width / img2.height || 1;
-            const num = isMobile ? 120 : 100;
-            const ratio2 = num / ratio;
+            let num = isMobile ? 120 : 100;
+            let ratio2 = num / ratio;
+            const devicePixelRatio = window.devicePixelRatio || 1;
+            const canvasW = productCanvas ? productCanvas.width / devicePixelRatio : 500;
+            const canvasH = productCanvas ? productCanvas.height / devicePixelRatio : 500;
+            const designBounds = getDesignAreaBounds(canvasW, canvasH);
+            let posX = 50;
+            let posY = 50;
+            if (designBounds.active) {
+                if (num > designBounds.w * 0.8) {
+                    num = Math.max(20, designBounds.w * 0.8);
+                    ratio2 = num / ratio;
+                }
+                if (ratio2 > designBounds.h * 0.8) {
+                    ratio2 = Math.max(20, designBounds.h * 0.8);
+                    num = ratio2 * ratio;
+                }
+                posX = designBounds.minX + designBounds.w / 2 - num / 2;
+                posY = designBounds.minY + designBounds.h / 2 - ratio2 / 2;
+            }
             const obj = {
                 type: "image",
                 img: img2,
-                x: 50,
-                y: 50,
+                x: posX,
+                y: posY,
                 w: num,
                 h: ratio2,
                 angle: 0,
@@ -3296,11 +3528,13 @@
                 color: value2,
                 originalTitle: title2
             };
+            clampObjectToBounds(obj, designBounds);
             currentObjects.push(obj);
             selectedObject = obj;
             applyFixedTextColor();
             hideTextToolbar();
             render();
+            updateExtraIconNotice();
             closeImageSourceModal();
         };
         let value5 = value3;
@@ -3318,6 +3552,15 @@
             const full = closestEl.dataset.full;
             if (!full) {
                 return;
+            }
+            const pricing = getExtraIconPricing();
+            if (pricing.unitPrice > 0 && pricing.totalIcons >= pricing.freeLimit) {
+                const nextIndex = pricing.totalIcons + 1;
+                const totalExtraAfter = (nextIndex - pricing.freeLimit) * pricing.unitPrice;
+                const accepted = await confirmExtraIconPopup(nextIndex, pricing.unitPrice, totalExtraAfter, pricing.freeLimit);
+                if (!accepted) {
+                    return;
+                }
             }
             let str = "";
             const value = full.replace(/^https?:/, "");
@@ -3363,6 +3606,11 @@
                 return;
             }
             const hex = closestEl.dataset.hex;
+            if (!canUseIconColor(hex, selectedObject)) {
+                alert("Mỗi sản phẩm chỉ được chọn tối đa 2 màu cho icon.");
+                hideElement(tbIconColorPopover);
+                return;
+            }
             tbIconColorGrid.querySelectorAll(".hn-thumb").forEach(item => item.classList.remove("selected"));
             closestEl.classList.add("selected");
             selectedObject.color = hex;
@@ -3819,6 +4067,14 @@
             ddEl.textContent = "Không có text/icon";
             dl.appendChild(dtEl);
             dl.appendChild(ddEl);
+        }
+        const iconPricing = getExtraIconPricing();
+        if (iconPricing.extraCount > 0 && iconPricing.extraFee > 0) {
+            handler("Phụ thu thêm icon", "+" + iconPricing.extraCount + " icon (+" + formatVnd(iconPricing.extraFee) + ")");
+            const currentVar = getCurrentVariation();
+            if (currentVar && Number(currentVar.price) > 0) {
+                handler("Tổng tạm tính", "<strong>" + formatVnd(Number(currentVar.price) + iconPricing.extraFee) + "</strong>");
+            }
         }
     }
     function showTooltip(el, message, duration = 2500) {
@@ -4507,6 +4763,9 @@
                 iconCounter++;
             }
         });
+        const iconPricing = getExtraIconPricing();
+        formData.append("_custom_total_icon_count", String(iconPricing.totalIcons));
+        formData.append("_custom_extra_icon_count", String(iconPricing.extraCount));
         if (Object.keys(designData).length > 0) {
             formData.append("_custom_design_data_json", JSON.stringify(designData));
         }
@@ -4687,6 +4946,10 @@
                                 selectedObject.color = hex;
                                 render();
                             } else if (selectedObject.type === "image") {
+                                if (selectedObject.isSvg && !canUseIconColor(hex, selectedObject)) {
+                                    alert("Mỗi sản phẩm chỉ được chọn tối đa 2 màu cho icon.");
+                                    return;
+                                }
                                 console.log("Directly applying color to Icon:", selectedObject, hex);
                                 selectedObject.color = hex;
                                 if (selectedObject.isSvg && selectedObject.svgText) {

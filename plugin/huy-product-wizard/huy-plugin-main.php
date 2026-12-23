@@ -3394,7 +3394,32 @@ function hn_ajax_add_to_cart_handler_v2()
 
     }
 
+    // Tính phụ thu thêm icon (mặc định miễn phí 2 icon đầu, từ icon thứ 3 trở đi +10.000đ/icon hoặc theo cấu hình)
+    $free_icon_limit = absint(get_option('hn_extra_icon_free_limit', 2));
+    $extra_icon_unit_price = absint(get_option('hn_extra_icon_price', 10000));
+    $posted_icon_count = isset($_POST['_custom_total_icon_count']) ? absint($_POST['_custom_total_icon_count']) : 0;
+    $json_icon_count = 0;
 
+    if (!empty($custom_data['_custom_design_data_json'])) {
+        $parsed_design = json_decode($custom_data['_custom_design_data_json'], true);
+        if (is_array($parsed_design)) {
+            foreach ($parsed_design as $d_key => $d_val) {
+                if (preg_match('/^Icon\s+\d+\s+\(Tên\)$/', $d_key)) {
+                    $json_icon_count++;
+                }
+            }
+        }
+    }
+
+    $total_icon_count = max($posted_icon_count, $json_icon_count);
+    $extra_icon_count = max(0, $total_icon_count - $free_icon_limit);
+    $extra_icon_fee = ($extra_icon_unit_price > 0) ? ($extra_icon_count * $extra_icon_unit_price) : 0;
+
+    if ($extra_icon_count > 0 && $extra_icon_fee > 0) {
+        $custom_data['_hn_extra_icon_count'] = $extra_icon_count;
+        $custom_data['_hn_extra_icon_fee'] = $extra_icon_fee;
+        $custom_data['_hn_extra_icon_unit_price'] = $extra_icon_unit_price;
+    }
 
     $cart_item_key = WC()->cart->add_to_cart($product_id, $quantity, $variation_id, [], $custom_data);
 
@@ -3526,10 +3551,42 @@ function hn_display_design_in_cart_v2($item_data, $cart_item)
 
     }
 
-
+    if (!empty($cart_item['_hn_extra_icon_count']) && !empty($cart_item['_hn_extra_icon_fee'])) {
+        $item_data[] = [
+            'key' => 'Phụ thu thêm icon',
+            'value' => sprintf(
+                '+%d icon (+%s)',
+                intval($cart_item['_hn_extra_icon_count']),
+                wc_price(floatval($cart_item['_hn_extra_icon_fee']))
+            ),
+        ];
+    }
 
     return $item_data;
 
+}
+
+add_action('woocommerce_before_calculate_totals', 'hn_apply_extra_icon_fee_to_cart', 20, 1);
+
+function hn_apply_extra_icon_fee_to_cart($cart)
+{
+    if (is_admin() && !defined('DOING_AJAX')) {
+        return;
+    }
+    if (!$cart || !method_exists($cart, 'get_cart')) {
+        return;
+    }
+
+    foreach ($cart->get_cart() as $cart_item) {
+        if (!empty($cart_item['_hn_extra_icon_fee']) && floatval($cart_item['_hn_extra_icon_fee']) > 0) {
+            $target_id = !empty($cart_item['variation_id']) ? intval($cart_item['variation_id']) : intval($cart_item['product_id']);
+            $base_product = wc_get_product($target_id);
+            if ($base_product && $base_product->get_price() !== '') {
+                $base_price = floatval($base_product->get_price());
+                $cart_item['data']->set_price($base_price + floatval($cart_item['_hn_extra_icon_fee']));
+            }
+        }
+    }
 }
 
 
@@ -3669,6 +3726,18 @@ function hn_add_design_to_order_item_v2($item, $cart_item_key, $values, $order)
             );
         }
 
+    }
+
+    if (!empty($values['_hn_extra_icon_count']) && !empty($values['_hn_extra_icon_fee'])) {
+        $item->add_meta_data(
+            'Phụ thu thêm icon',
+            sprintf(
+                '+%d icon (+%s)',
+                intval($values['_hn_extra_icon_count']),
+                wp_strip_all_tags(wc_price(floatval($values['_hn_extra_icon_fee'])))
+            ),
+            true
+        );
     }
 
 }
@@ -4209,6 +4278,8 @@ add_shortcode('product_custom_tabs', function ($atts) {
             'bg_patch' => $patch_url, // Ảnh nền miếng thêu rời
 
             'price_html' => $variation['price_html'],
+
+            'price' => $pvar ? floatval($pvar->get_price()) : 0,
 
             'attributes' => $attributes_info, // Lưu tất cả thuộc tính động
 
@@ -4931,6 +5002,8 @@ add_shortcode('product_custom_tabs', function ($atts) {
         $hn_config = [
 
             'designStyle' => $design_style,
+
+            'directDesignMode' => ($design_style === 'direct') ? (get_post_meta($product_id, '_hn_direct_design_mode', true) ?: 'free') : 'free',
             'patchX' => floatval(get_post_meta($product_id, '_hn_patch_x', true) ?: 0),
             'patchY' => floatval(get_post_meta($product_id, '_hn_patch_y', true) ?: 0),
             'patchW' => floatval(get_post_meta($product_id, '_hn_patch_w', true) ?: 0),
@@ -5016,6 +5089,10 @@ add_shortcode('product_custom_tabs', function ($atts) {
             'globalColorTextMap' => $global_color_map,
 
             'icons' => $icon_map,
+
+            'extraIconFreeLimit' => absint(get_option('hn_extra_icon_free_limit', 2)),
+
+            'extraIconPrice' => absint(get_option('hn_extra_icon_price', 10000)),
 
         ];
 
@@ -6854,6 +6931,8 @@ function hn_wizard_product_meta_box_cb($post)
     }
 
     $design_style = get_post_meta($post->ID, '_hn_design_style', true) ?: 'direct';
+    $direct_design_mode = get_post_meta($post->ID, '_hn_direct_design_mode', true) ?: 'free';
+    $show_coords_row = ($design_style === 'patch' || ($design_style === 'direct' && $direct_design_mode === 'bounded'));
     $patch_x = get_post_meta($post->ID, '_hn_patch_x', true) ?: '';
     $patch_y = get_post_meta($post->ID, '_hn_patch_y', true) ?: '';
     $patch_w = get_post_meta($post->ID, '_hn_patch_w', true) ?: '';
@@ -6936,8 +7015,18 @@ function hn_wizard_product_meta_box_cb($post)
                 <p class="hn-meta-desc">Chọn "Thiết kế trên miếng thêu rời" cho sản phẩm có nhãn thêu phụ kiện.</p>
             </td>
         </tr>
-        <tr class="hn-patch-coords-row" <?php echo ($design_style !== 'patch') ? 'style="display:none;"' : ''; ?>>
-            <th><label>📍 Tọa độ & kích thước nhãn thêu (%)</label></th>
+        <tr class="hn-direct-mode-row" <?php echo ($design_style !== 'direct') ? 'style="display:none;"' : ''; ?>>
+            <th><label for="hn_direct_design_mode">📏 Phạm vi thiết kế</label></th>
+            <td>
+                <select id="hn_direct_design_mode" name="hn_direct_design_mode">
+                    <option value="free" <?php selected($direct_design_mode, 'free'); ?>>Thiết kế tự do (Mặc định)</option>
+                    <option value="bounded" <?php selected($direct_design_mode, 'bounded'); ?>>Thiết kế theo giới hạn khung hình</option>
+                </select>
+                <p class="hn-meta-desc">Chọn "Thiết kế theo giới hạn khung hình" để giới hạn vùng khách hàng được phép đặt chữ và icon.</p>
+            </td>
+        </tr>
+        <tr class="hn-patch-coords-row" <?php echo (!$show_coords_row) ? 'style="display:none;"' : ''; ?>>
+            <th><label id="hn-coords-row-label"><?php echo ($design_style === 'patch') ? '📍 Tọa độ & kích thước nhãn thêu (%)' : '📍 Tọa độ & kích thước khung giới hạn (%)'; ?></label></th>
             <td>
                 <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; align-items: flex-end;">
                     <div>
@@ -6956,11 +7045,11 @@ function hn_wizard_product_meta_box_cb($post)
                         <label style="display:block; font-size:11px;">Chiều cao (%)</label>
                         <input type="number" step="0.01" name="hn_patch_h" value="<?php echo esc_attr($patch_h); ?>" style="width:80px;" placeholder="Ví dụ: 15">
                     </div>
-                    <div>
+                    <div class="hn-patch-only-field" <?php echo ($design_style !== 'patch') ? 'style="display:none;"' : ''; ?>>
                         <label style="display:block; font-size:11px;">Bo góc (px)</label>
                         <input type="number" step="1" name="hn_patch_border_radius" value="<?php echo esc_attr($patch_border_radius); ?>" style="width:80px;" placeholder="Ví dụ: 12">
                     </div>
-                    <div style="border-left: 1px solid #ccc; padding-left: 10px; display: flex; gap: 10px; align-items: flex-end;">
+                    <div class="hn-patch-only-field" style="border-left: 1px solid #ccc; padding-left: 10px; display: <?php echo ($design_style !== 'patch') ? 'none' : 'flex'; ?>; gap: 10px; align-items: flex-end;">
                         <div>
                             <label style="display:block; font-size:11px; font-weight: 600;">Khóa tỉ lệ</label>
                             <input type="checkbox" name="hn_patch_ratio_lock" value="yes" <?php checked($patch_ratio_lock, 'yes'); ?> style="margin: 9px 0;">
@@ -6988,7 +7077,7 @@ function hn_wizard_product_meta_box_cb($post)
                 <div id="hn-patch-visual-container" style="position:relative; display:inline-block; max-width:100%; border:1px solid #ccc; background:#f5f5f5; border-radius: 4px; overflow: hidden; margin-top: 5px;">
                     <img id="hn-patch-visual-bg" src="<?php echo esc_url($product_image_url); ?>" style="display:block; max-width:350px; height:auto; user-select:none; pointer-events:none;" />
                     <div id="hn-patch-visual-overlay" style="position:absolute; border:2px dashed #007cba; background:rgba(0, 124, 186, 0.25); cursor:move; display:flex; align-items:center; justify-content:center; box-sizing:border-box;">
-                        <span style="font-size:9px; color:#fff; background:#007cba; padding:1px 3px; border-radius:2px; user-select:none; font-weight:bold; line-height: 1;">Miếng thêu</span>
+                        <span id="hn-visual-overlay-label" style="font-size:9px; color:#fff; background:#007cba; padding:1px 3px; border-radius:2px; user-select:none; font-weight:bold; line-height: 1;"><?php echo ($design_style === 'patch') ? 'Miếng thêu' : 'Khung thiết kế'; ?></span>
                         <!-- Resize Handle -->
                         <div class="hn-resize-handle" style="position:absolute; width:8px; height:8px; background:#fff; border:1px solid #007cba; bottom:-4px; right:-4px; cursor:nwse-resize; box-sizing:border-box; border-radius:50%;"></div>
                     </div>
@@ -7003,6 +7092,8 @@ function hn_wizard_product_meta_box_cb($post)
     <script>
     jQuery(function($){
         var $styleSelect = $('#hn_design_style');
+        var $directModeSelect = $('#hn_direct_design_mode');
+        var $directModeRow = $('.hn-direct-mode-row');
         var $coordsRow = $('.hn-patch-coords-row');
         
         function toggleFixedSlots() {
@@ -7015,20 +7106,35 @@ function hn_wizard_product_meta_box_cb($post)
             }
         }
 
-        $styleSelect.on('change', function(){
+        function updateDesignModeUI() {
+            var styleVal = $styleSelect.val() || 'direct';
+            var directVal = $directModeSelect.val() || 'free';
             toggleFixedSlots();
-            if ($(this).val() === 'patch') {
+
+            if (styleVal === 'direct') {
+                $directModeRow.show();
+                $('.hn-patch-only-field').hide();
+                $('#hn-coords-row-label').text('📍 Tọa độ & kích thước khung giới hạn (%)');
+                $('#hn-visual-overlay-label').text('Khung thiết kế');
+                if (directVal === 'bounded') {
+                    $coordsRow.show();
+                    initVisualSelector();
+                } else {
+                    $coordsRow.hide();
+                }
+            } else {
+                $directModeRow.hide();
+                $('.hn-patch-only-field').css('display', '');
+                $('#hn-coords-row-label').text('📍 Tọa độ & kích thước nhãn thêu (%)');
+                $('#hn-visual-overlay-label').text('Miếng thêu');
                 $coordsRow.show();
                 initVisualSelector();
-            } else {
-                $coordsRow.hide();
             }
-        });
-        // Custom visual settings initialization for patch mode coordinates
-        toggleFixedSlots();
-        if ($styleSelect.val() === 'patch') {
-            initVisualSelector();
         }
+
+        $styleSelect.on('change', updateDesignModeUI);
+        $directModeSelect.on('change', updateDesignModeUI);
+        updateDesignModeUI();
 
         // Run when WooCommerce variation panel is loaded/reloaded via AJAX
         $(document).on('woocommerce_variations_loaded woocommerce_variations_added', function(){
@@ -7059,7 +7165,7 @@ function hn_wizard_product_meta_box_cb($post)
             }
 
             function isLocked() {
-                return $inRatioLock.is(':checked');
+                return ($styleSelect.val() === 'patch') && $inRatioLock.is(':checked');
             }
 
             function clampInputs(changedField) {
@@ -7361,6 +7467,12 @@ add_action('woocommerce_process_product_meta', function ($post_id) {
     $design_style = isset($_POST['hn_design_style']) ? sanitize_text_field($_POST['hn_design_style']) : 'direct';
     update_post_meta($post_id, '_hn_design_style', $design_style);
 
+    $direct_design_mode = isset($_POST['hn_direct_design_mode']) ? sanitize_text_field($_POST['hn_direct_design_mode']) : 'free';
+    if (!in_array($direct_design_mode, ['free', 'bounded'], true)) {
+        $direct_design_mode = 'free';
+    }
+    update_post_meta($post_id, '_hn_direct_design_mode', $direct_design_mode);
+
     $patch_x = isset($_POST['hn_patch_x']) ? sanitize_text_field($_POST['hn_patch_x']) : '';
     update_post_meta($post_id, '_hn_patch_x', $patch_x);
 
@@ -7410,6 +7522,12 @@ add_action('save_post_product', function ($post_id) {
 
         $design_style = isset($_POST['hn_design_style']) ? sanitize_text_field($_POST['hn_design_style']) : 'direct';
         update_post_meta($post_id, '_hn_design_style', $design_style);
+
+        $direct_design_mode = isset($_POST['hn_direct_design_mode']) ? sanitize_text_field($_POST['hn_direct_design_mode']) : 'free';
+        if (!in_array($direct_design_mode, ['free', 'bounded'], true)) {
+            $direct_design_mode = 'free';
+        }
+        update_post_meta($post_id, '_hn_direct_design_mode', $direct_design_mode);
 
         $patch_x = isset($_POST['hn_patch_x']) ? sanitize_text_field($_POST['hn_patch_x']) : '';
         update_post_meta($post_id, '_hn_patch_x', $patch_x);

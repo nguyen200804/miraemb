@@ -80,7 +80,7 @@
     object-fit: cover;
 }
 
-.swiper-wrapper {
+#product-gallery-slider .swiper-initialized .swiper-wrapper {
     width: 1px;
 }
 
