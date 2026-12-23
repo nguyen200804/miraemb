@@ -2706,6 +2706,150 @@ add_action('admin_menu', function () {
     );
 }, 20);
 
+// Xuất nhật ký upload ra file CSV (theo bộ lọc hiện tại, toàn bộ dòng)
+add_action('admin_post_hn_export_upload_log', 'hn_export_upload_log');
+function hn_export_upload_log()
+{
+    if (!current_user_can('manage_options')) {
+        wp_die('Không đủ quyền.');
+    }
+    check_admin_referer('hn_upload_log_export');
+
+    $filter = isset($_GET['src']) ? sanitize_key(wp_unslash($_GET['src'])) : '';
+    $log = get_option('hn_upload_log', []);
+    $log = is_array($log) ? array_reverse($log) : [];
+
+    $cols = [
+        'time' => 'Thời gian', 'source' => 'Nguồn', 'level' => 'Mức', 'event' => 'Sự kiện', 'msg' => 'Chi tiết',
+        'kb' => 'KB', 'ms' => 'ms', 'secs' => 'giây', 'tries' => 'Lần thử', 'net' => 'Mạng', 'inapp' => 'Trong app',
+        'online' => 'Online', 'screen' => 'Màn hình', 'dpr' => 'DPR', 'mem' => 'RAM', 'client' => 'Mã khách (băm)',
+        'path' => 'Trang', 'resp' => 'Response', 'ua' => 'User-Agent',
+    ];
+
+    nocache_headers();
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="upload-log-' . gmdate('Ymd-His') . '.csv"');
+
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF"); // BOM để Excel đọc đúng tiếng Việt
+    fputcsv($out, array_values($cols));
+
+    foreach ($log as $r) {
+        if (($filter && ($r['source'] ?? '') !== $filter) || !hn_upload_log_match_q($r, isset($_GET['q']) ? sanitize_text_field(wp_unslash($_GET['q'])) : '')) {
+            continue;
+        }
+        $row = [];
+        foreach (array_keys($cols) as $k) {
+            $v = isset($r[$k]) ? (string) $r[$k] : '';
+            // Chống CSV injection khi mở bằng Excel
+            if ($v !== '' && strpos('=+-@' . "\t" . "\r", $v[0]) !== false) {
+                $v = "'" . $v;
+            }
+            $row[] = $v;
+        }
+        fputcsv($out, $row);
+    }
+    fclose($out);
+    exit;
+}
+
+// Xuất nhật ký upload ra file log.txt (chỉ quản trị viên, có nonce; tôn trọng bộ lọc nguồn)
+add_action('admin_post_hn_export_upload_log_txt', 'hn_export_upload_log_txt');
+function hn_export_upload_log_txt()
+{
+    if (!current_user_can('manage_options')) {
+        wp_die('Không đủ quyền.', 403);
+    }
+    check_admin_referer('hn_export_upload_log_txt');
+
+    $src = isset($_GET['src']) ? sanitize_key(wp_unslash($_GET['src'])) : '';
+    $q_txt = isset($_GET['q']) ? sanitize_text_field(wp_unslash($_GET['q'])) : '';
+    $log = get_option('hn_upload_log', []);
+    $log = is_array($log) ? array_reverse($log) : [];
+
+    $out = "NHẬT KÝ UPLOAD CANVAS - " . home_url() . "\r\n";
+    $out .= "Xuất lúc: " . current_time('Y-m-d H:i:s') . ($src ? " (lọc nguồn: $src)" : '') . "\r\n";
+    $out .= str_repeat('=', 60) . "\r\n\r\n";
+
+    $labels = [
+        'time' => 'Thời gian', 'source' => 'Nguồn', 'level' => 'Mức', 'event' => 'Sự kiện',
+        'msg' => 'Chi tiết', 'kb' => 'KB', 'ms' => 'ms', 'secs' => 'Giây', 'tries' => 'Số lần thử',
+        'net' => 'Mạng', 'inapp' => 'Trình duyệt trong app', 'online' => 'Trạng thái mạng',
+        'screen' => 'Màn hình', 'dpr' => 'DPR', 'mem' => 'RAM(GB)', 'client' => 'Mã khách (băm IP)',
+        'content_length' => 'Content-Length', 'path' => 'Trang', 'resp' => 'Response', 'ua' => 'User-Agent',
+    ];
+
+    $n = 0;
+    foreach ($log as $r) {
+        if (($src && ($r['source'] ?? '') !== $src) || !hn_upload_log_match_q($r, $q_txt)) {
+            continue;
+        }
+        $n++;
+        $out .= "#$n\r\n";
+        foreach ($labels as $k => $label) {
+            if (isset($r[$k]) && $r[$k] !== '') {
+                $v = preg_replace('/\s+/', ' ', (string) $r[$k]);
+                $out .= $label . ': ' . $v . "\r\n";
+            }
+        }
+        $out .= str_repeat('-', 60) . "\r\n";
+    }
+    if (!$n) {
+        $out .= "(Chưa có dữ liệu)\r\n";
+    }
+
+    nocache_headers();
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Content-Disposition: attachment; filename="upload-log-' . gmdate('Ymd-His') . '.txt"');
+    header('X-Content-Type-Options: nosniff');
+    echo "\xEF\xBB\xBF" . $out; // BOM để Notepad hiển thị đúng tiếng Việt
+    exit;
+}
+
+// Chuỗi "Mạng / app" của 1 dòng log (dùng cho hiển thị và tìm kiếm)
+function hn_upload_log_netapp_text($r)
+{
+    $extra = [];
+    if (isset($r['net'])) {
+        $extra[] = 'mạng: ' . $r['net'];
+    }
+    if (isset($r['inapp'])) {
+        $extra[] = 'app: ' . $r['inapp'];
+    }
+    if (isset($r['online'])) {
+        $extra[] = $r['online'];
+    }
+    if (isset($r['tries'])) {
+        $extra[] = $r['tries'] . ' lần thử';
+    }
+    if (isset($r['screen'])) {
+        $extra[] = 'màn hình ' . $r['screen'] . ' dpr ' . ($r['dpr'] ?? '?');
+    }
+    if (isset($r['mem'])) {
+        $extra[] = 'RAM ' . $r['mem'] . 'GB';
+    }
+    if (isset($r['client'])) {
+        $extra[] = 'id ' . $r['client'];
+    }
+    return implode(' | ', $extra);
+}
+
+// Lọc theo từ khóa trong cột "Mạng / app" (và User-Agent, để gõ được "instagram", "iphone"...); nhiều từ cách nhau bằng khoảng trắng = phải khớp tất cả
+function hn_upload_log_match_q($r, $q)
+{
+    $q = trim((string) $q);
+    if ($q === '') {
+        return true;
+    }
+    $hay = mb_strtolower(hn_upload_log_netapp_text($r) . ' ' . ($r['ua'] ?? ''));
+    foreach (preg_split('/\s+/', mb_strtolower($q)) as $term) {
+        if ($term !== '' && mb_strpos($hay, $term) === false) {
+            return false;
+        }
+    }
+    return true;
+}
+
 function hn_render_upload_log_page()
 {
     if (!current_user_can('manage_options')) {
@@ -2726,6 +2870,7 @@ function hn_render_upload_log_page()
     $log = get_option('hn_upload_log', []);
     $log = is_array($log) ? array_reverse($log) : [];
     $filter = isset($_GET['src']) ? sanitize_key(wp_unslash($_GET['src'])) : '';
+    $q = isset($_GET['q']) ? sanitize_text_field(wp_unslash($_GET['q'])) : '';
 
     $counts = ['client_fail' => 0, 'attempt_fail' => 0, 'inapp' => 0, 'no_file' => 0, 'slow' => 0, 'bad_nonce' => 0];
     foreach ($log as $r) {
@@ -2749,6 +2894,7 @@ function hn_render_upload_log_page()
         }
     }
     $base = admin_url('admin.php?page=hn-upload-log');
+    $base_q = $q !== '' ? add_query_arg('q', $q, $base) : $base;
     ?>
     <div class="wrap">
         <h1>Nhật ký upload canvas</h1>
@@ -2777,14 +2923,29 @@ function hn_render_upload_log_page()
             <button class="button" name="hn_upload_log_action" value="save">Lưu</button>
             <button class="button" name="hn_upload_log_action" value="clear"
                 onclick="return confirm('Xóa toàn bộ nhật ký?');">Xóa nhật ký</button>
+            <a class="button button-primary"
+                href="<?php echo esc_url(wp_nonce_url(add_query_arg(['action' => 'hn_export_upload_log', 'src' => $filter, 'q' => $q], admin_url('admin-post.php')), 'hn_upload_log_export')); ?>">Xuất CSV<?php echo $filter ? ' (' . esc_html($filter) . ')' : ''; ?></a>
         </form>
 
         <p>
             Lọc:
-            <a href="<?php echo esc_url($base); ?>">Tất cả</a> |
-            <a href="<?php echo esc_url(add_query_arg('src', 'client', $base)); ?>">Client</a> |
-            <a href="<?php echo esc_url(add_query_arg('src', 'server', $base)); ?>">Server</a>
+            <a href="<?php echo esc_url($base_q); ?>">Tất cả</a> |
+            <a href="<?php echo esc_url(add_query_arg('src', 'client', $base_q)); ?>">Client</a> |
+            <a href="<?php echo esc_url(add_query_arg('src', 'server', $base_q)); ?>">Server</a>
+            &nbsp;
+            <a class="button" href="<?php echo esc_url(wp_nonce_url(add_query_arg(['action' => 'hn_export_upload_log_txt', 'src' => $filter, 'q' => $q], admin_url('admin-post.php')), 'hn_export_upload_log_txt')); ?>">Xuất log.txt</a>
         </p>
+
+        <form method="get" style="margin:8px 0;">
+            <input type="hidden" name="page" value="hn-upload-log">
+            <?php if ($filter) { ?><input type="hidden" name="src" value="<?php echo esc_attr($filter); ?>"><?php } ?>
+            <input type="search" name="q" value="<?php echo esc_attr($q); ?>" style="min-width:340px;"
+                placeholder="Tìm trong cột Mạng / app (vd: instagram, app: yes, 4g, id f25764d4, offline)">
+            <button class="button">Tìm</button>
+            <?php if ($q !== '') { ?>
+                <a class="button" href="<?php echo esc_url($filter ? add_query_arg('src', $filter, $base) : $base); ?>">Xóa tìm kiếm</a>
+            <?php } ?>
+        </form>
 
         <table class="widefat striped">
             <thead>
@@ -2803,8 +2964,8 @@ function hn_render_upload_log_page()
             </thead>
             <tbody>
                 <?php
-                $rows = array_values(array_filter($log, function ($r) use ($filter) {
-                    return !$filter || (($r['source'] ?? '') === $filter);
+                $rows = array_values(array_filter($log, function ($r) use ($filter, $q) {
+                    return (!$filter || (($r['source'] ?? '') === $filter)) && hn_upload_log_match_q($r, $q);
                 }));
                 $per_page = 20;
                 $total_rows = count($rows);
@@ -2816,28 +2977,7 @@ function hn_render_upload_log_page()
                 foreach ($rows as $r) {
                     $shown++;
                     $time = isset($r['ms']) ? (int) $r['ms'] . ' ms' : (isset($r['secs']) ? (int) $r['secs'] . ' s' : '');
-                    $extra = [];
-                    if (isset($r['net'])) {
-                        $extra[] = 'mạng: ' . $r['net'];
-                    }
-                    if (isset($r['inapp'])) {
-                        $extra[] = 'app: ' . $r['inapp'];
-                    }
-                    if (isset($r['online'])) {
-                        $extra[] = $r['online'];
-                    }
-                    if (isset($r['tries'])) {
-                        $extra[] = $r['tries'] . ' lần thử';
-                    }
-                    if (isset($r['screen'])) {
-                        $extra[] = 'màn hình ' . $r['screen'] . ' dpr ' . ($r['dpr'] ?? '?');
-                    }
-                    if (isset($r['mem'])) {
-                        $extra[] = 'RAM ' . $r['mem'] . 'GB';
-                    }
-                    if (isset($r['client'])) {
-                        $extra[] = 'id ' . $r['client'];
-                    }
+                    $netapp = hn_upload_log_netapp_text($r);
                     ?>
                     <tr>
                         <td><?php echo esc_html($r['time'] ?? ''); ?></td>
@@ -2847,7 +2987,7 @@ function hn_render_upload_log_page()
                         <td><?php echo esc_html($r['msg'] ?? ''); ?></td>
                         <td><?php echo esc_html($r['kb'] ?? ''); ?></td>
                         <td><?php echo esc_html($time); ?></td>
-                        <td><?php echo esc_html(implode(' | ', $extra)); ?></td>
+                        <td><?php echo esc_html($netapp); ?></td>
                         <td style="max-width:300px;word-break:break-all;font-family:monospace;font-size:11px;"><?php echo esc_html($r['resp'] ?? ''); ?></td>
                         <td style="max-width:260px;word-break:break-all;"><?php echo esc_html($r['ua'] ?? ''); ?></td>
                     </tr>
@@ -2860,7 +3000,7 @@ function hn_render_upload_log_page()
 
         <?php
         $pager = paginate_links([
-            'base' => add_query_arg('paged', '%#%', $filter ? add_query_arg('src', $filter, $base) : $base),
+            'base' => add_query_arg('paged', '%#%', $filter ? add_query_arg('src', $filter, $base_q) : $base_q),
             'format' => '',
             'current' => $paged,
             'total' => $total_pages,
@@ -7302,6 +7442,7 @@ add_action('save_post_product', function ($post_id) {
  */
 // 1. Chặn WordPress tự động tạo size ảnh con cho ảnh thiết kế và patch
 add_filter('intermediate_image_sizes_advanced', 'hn_disable_sub_sizes_for_designs', 10, 3);
+
 function hn_disable_sub_sizes_for_designs($sizes, $metadata, $attachment_id) {
     $file = get_attached_file($attachment_id);
     if ($file) {
