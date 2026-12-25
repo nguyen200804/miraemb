@@ -105,19 +105,6 @@ add_action('admin_init', function () {
         'default' => 'icon',
     ));
 
-    // Advanced Settings - Extra Icon Pricing
-    register_setting('hn_pw_advanced_settings', 'hn_extra_icon_free_limit', array(
-        'type' => 'integer',
-        'sanitize_callback' => 'absint',
-        'default' => 2,
-    ));
-
-    register_setting('hn_pw_advanced_settings', 'hn_extra_icon_price', array(
-        'type' => 'integer',
-        'sanitize_callback' => 'absint',
-        'default' => 10000,
-    ));
-
     // Advanced Settings - Font
     register_setting('hn_pw_advanced_settings', 'hn_font_attribute_name', ['type' => 'string', 'default' => 'Font', 'sanitize_callback' => 'sanitize_text_field']);
     register_setting('hn_pw_advanced_settings', 'hn_font_attribute_slug', ['type' => 'string', 'default' => 'font', 'sanitize_callback' => 'sanitize_title']);
@@ -2260,20 +2247,6 @@ add_shortcode('hn_wizard_step_1', function() {
         $val = 'icon'; ?>
                                 <input name="hn_icon_attribute_slug" type="text" id="hn_icon_attribute_slug" value="<?php echo esc_attr($val); ?>" class="regular-text">
                                 <p class="description">Mặc định: <code>icon</code>.</p>
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row"><label for="hn_extra_icon_free_limit">Số icon miễn phí mặc định</label></th>
-                            <td>
-                                <input name="hn_extra_icon_free_limit" type="number" min="0" step="1" id="hn_extra_icon_free_limit" value="<?php echo esc_attr(get_option('hn_extra_icon_free_limit', 2)); ?>" class="small-text">
-                                <p class="description">Số lượng icon miễn phí trước khi bắt đầu tính phí. Mặc định: <code>2</code> (tính phí từ icon thứ 3 trở đi).</p>
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row"><label for="hn_extra_icon_price">Giá mỗi icon thêm (VNĐ)</label></th>
-                            <td>
-                                <input name="hn_extra_icon_price" type="number" min="0" step="1000" id="hn_extra_icon_price" value="<?php echo esc_attr(get_option('hn_extra_icon_price', 10000)); ?>" class="regular-text">
-                                <p class="description">Số tiền cộng thêm cho mỗi icon vượt quá giới hạn miễn phí. Mặc định: <code>10000</code> (10.000đ). Nhập <code>0</code> để tắt tính phí.</p>
                             </td>
                         </tr>
                     </table>

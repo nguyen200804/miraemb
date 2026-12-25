@@ -3349,6 +3349,52 @@ function hn_upload_user_image()
 
 
 
+// Helper lấy cấu hình phụ thu icon theo sản phẩm và điều kiện thuộc tính biến thể
+function hn_get_extra_icon_config($product_id, $variation_id = 0)
+{
+    $prod_enabled = (get_post_meta($product_id, '_hn_extra_icon_enable', true) === 'yes');
+    $raw_prod_limit = get_post_meta($product_id, '_hn_extra_icon_free_limit', true);
+    $prod_limit = ($raw_prod_limit === '' || $raw_prod_limit === false) ? 2 : absint($raw_prod_limit);
+    $raw_prod_price = get_post_meta($product_id, '_hn_extra_icon_price', true);
+    $prod_price = ($raw_prod_price === '' || $raw_prod_price === false) ? 10000 : absint($raw_prod_price);
+
+    if (!$prod_enabled) {
+        return [
+            'enabled'    => false,
+            'free_limit' => $prod_limit,
+            'price'      => 0,
+        ];
+    }
+
+    $cond_attr = get_post_meta($product_id, '_hn_extra_icon_cond_attr', true);
+    $cond_terms = get_post_meta($product_id, '_hn_extra_icon_cond_terms', true);
+    if (!is_array($cond_terms)) {
+        $cond_terms = [];
+    }
+
+    if (!empty($cond_attr) && !empty($cond_terms) && $variation_id > 0 && function_exists('wc_get_product')) {
+        $pvar = wc_get_product($variation_id);
+        if ($pvar) {
+            $var_attrs = $pvar->get_variation_attributes();
+            $attr_key = 'attribute_' . sanitize_title($cond_attr);
+            $var_val = isset($var_attrs[$attr_key]) ? $var_attrs[$attr_key] : '';
+            if ($var_val !== '' && !in_array($var_val, $cond_terms, true)) {
+                return [
+                    'enabled'    => false,
+                    'free_limit' => $prod_limit,
+                    'price'      => 0,
+                ];
+            }
+        }
+    }
+
+    return [
+        'enabled'    => true,
+        'free_limit' => $prod_limit,
+        'price'      => $prod_price,
+    ];
+}
+
 // Thêm vào giỏ hàng AJAX
 
 add_action('wp_ajax_hn_ajax_add_to_cart', 'hn_ajax_add_to_cart_handler_v2');
@@ -3394,11 +3440,10 @@ function hn_ajax_add_to_cart_handler_v2()
 
     }
 
-    // Tính phụ thu thêm icon (mặc định miễn phí 2 icon đầu, từ icon thứ 3 trở đi +10.000đ/icon hoặc theo cấu hình)
-    $raw_free_limit = get_option('hn_extra_icon_free_limit', '');
-    $free_icon_limit = ($raw_free_limit === '' || $raw_free_limit === false) ? 2 : absint($raw_free_limit);
-    $raw_extra_price = get_option('hn_extra_icon_price', '');
-    $extra_icon_unit_price = ($raw_extra_price === '' || $raw_extra_price === false) ? 10000 : absint($raw_extra_price);
+    // Tính phụ thu thêm icon theo cấu hình sản phẩm + điều kiện biến thể (mặc định không phụ thu)
+    $extra_icon_cfg = hn_get_extra_icon_config($product_id, $variation_id);
+    $free_icon_limit = $extra_icon_cfg['free_limit'];
+    $extra_icon_unit_price = $extra_icon_cfg['enabled'] ? $extra_icon_cfg['price'] : 0;
     $posted_icon_count = isset($_POST['_custom_total_icon_count']) ? absint($_POST['_custom_total_icon_count']) : 0;
     $json_icon_count = 0;
 
@@ -4265,6 +4310,8 @@ add_shortcode('product_custom_tabs', function ($atts) {
             }
         }
 
+        $var_extra_cfg = hn_get_extra_icon_config($product_id, $vid);
+
         // Cấu trúc mới của variation_map
 
         $variation_map[$key] = [
@@ -4282,6 +4329,10 @@ add_shortcode('product_custom_tabs', function ($atts) {
             'price_html' => $variation['price_html'],
 
             'price' => $pvar ? floatval($pvar->get_price()) : 0,
+
+            'extra_icon_free_limit' => $var_extra_cfg['free_limit'],
+
+            'extra_icon_price' => $var_extra_cfg['enabled'] ? $var_extra_cfg['price'] : 0,
 
             'attributes' => $attributes_info, // Lưu tất cả thuộc tính động
 
@@ -5092,9 +5143,9 @@ add_shortcode('product_custom_tabs', function ($atts) {
 
             'icons' => $icon_map,
 
-            'extraIconFreeLimit' => (get_option('hn_extra_icon_free_limit', '') === '' || get_option('hn_extra_icon_free_limit', '') === false) ? 2 : absint(get_option('hn_extra_icon_free_limit', 2)),
+            'extraIconFreeLimit' => (get_post_meta($product_id, '_hn_extra_icon_free_limit', true) === '' || get_post_meta($product_id, '_hn_extra_icon_free_limit', true) === false) ? 2 : absint(get_post_meta($product_id, '_hn_extra_icon_free_limit', true)),
 
-            'extraIconPrice' => (get_option('hn_extra_icon_price', '') === '' || get_option('hn_extra_icon_price', '') === false) ? 10000 : absint(get_option('hn_extra_icon_price', 10000)),
+            'extraIconPrice' => (get_post_meta($product_id, '_hn_extra_icon_enable', true) === 'yes') ? ((get_post_meta($product_id, '_hn_extra_icon_price', true) === '' || get_post_meta($product_id, '_hn_extra_icon_price', true) === false) ? 10000 : absint(get_post_meta($product_id, '_hn_extra_icon_price', true))) : 0,
 
         ];
 
@@ -6935,6 +6986,50 @@ function hn_wizard_product_meta_box_cb($post)
     $design_style = get_post_meta($post->ID, '_hn_design_style', true) ?: 'direct';
     $direct_design_mode = get_post_meta($post->ID, '_hn_direct_design_mode', true) ?: 'free';
     $show_coords_row = ($design_style === 'patch' || ($design_style === 'direct' && $direct_design_mode === 'bounded'));
+    $extra_icon_enable = get_post_meta($post->ID, '_hn_extra_icon_enable', true) === 'yes' ? 'yes' : 'no';
+    $extra_icon_free_limit = get_post_meta($post->ID, '_hn_extra_icon_free_limit', true);
+    if ($extra_icon_free_limit === '' || $extra_icon_free_limit === false) {
+        $extra_icon_free_limit = 2;
+    }
+    $extra_icon_price = get_post_meta($post->ID, '_hn_extra_icon_price', true);
+    if ($extra_icon_price === '' || $extra_icon_price === false) {
+        $extra_icon_price = 10000;
+    }
+    $extra_icon_cond_attr = get_post_meta($post->ID, '_hn_extra_icon_cond_attr', true) ?: '';
+    $extra_icon_cond_terms = get_post_meta($post->ID, '_hn_extra_icon_cond_terms', true);
+    if (!is_array($extra_icon_cond_terms)) {
+        $extra_icon_cond_terms = [];
+    }
+
+    // Lấy danh sách thuộc tính biến thể của sản phẩm để làm điều kiện phụ thu
+    $product_var_attrs_map = [];
+    if (function_exists('wc_get_product')) {
+        $prod_for_attrs = wc_get_product($post->ID);
+        if ($prod_for_attrs && $prod_for_attrs->is_type('variable')) {
+            $var_attrs_raw = $prod_for_attrs->get_variation_attributes();
+            foreach ($var_attrs_raw as $attr_name => $options) {
+                $attr_label = wc_attribute_label($attr_name, $prod_for_attrs);
+                $term_items = [];
+                foreach ((array)$options as $opt_slug) {
+                    $term_label = $opt_slug;
+                    if (taxonomy_exists($attr_name)) {
+                        $term_obj = get_term_by('slug', $opt_slug, $attr_name);
+                        if ($term_obj && !is_wp_error($term_obj)) {
+                            $term_label = $term_obj->name;
+                        }
+                    }
+                    $term_items[] = [
+                        'slug' => $opt_slug,
+                        'name' => $term_label,
+                    ];
+                }
+                $product_var_attrs_map[$attr_name] = [
+                    'label' => $attr_label,
+                    'terms' => $term_items,
+                ];
+            }
+        }
+    }
     $patch_x = get_post_meta($post->ID, '_hn_patch_x', true) ?: '';
     $patch_y = get_post_meta($post->ID, '_hn_patch_y', true) ?: '';
     $patch_w = get_post_meta($post->ID, '_hn_patch_w', true) ?: '';
@@ -7005,6 +7100,45 @@ function hn_wizard_product_meta_box_cb($post)
             <td>
                 <input type="checkbox" id="hn_icon_colorable" name="hn_icon_colorable" value="yes" <?php checked($icon_colorable, 'yes'); ?>>
                 <label for="hn_icon_colorable">Bật tính năng cho phép khách hàng đổi màu icon trơn</label>
+            </td>
+        </tr>
+        <tr>
+            <th><label for="hn_extra_icon_enable">💰 Phụ thu thêm icon</label></th>
+            <td>
+                <label style="display:inline-flex; align-items:center; gap:6px; font-weight:500;">
+                    <input type="checkbox" id="hn_extra_icon_enable" name="hn_extra_icon_enable" value="yes" <?php checked($extra_icon_enable, 'yes'); ?>>
+                    Bật tính phụ thu khi khách hàng thêm vượt quá số icon miễn phí (Mặc định: không phụ thu)
+                </label>
+                <div class="hn-extra-icon-fields" style="margin-top:10px; display:<?php echo ($extra_icon_enable === 'yes') ? 'block' : 'none'; ?>;">
+                    <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-end;">
+                        <div>
+                            <label for="hn_extra_icon_free_limit" style="display:block; font-size:11px; margin-bottom:3px;">Số icon miễn phí</label>
+                            <input type="number" id="hn_extra_icon_free_limit" name="hn_extra_icon_free_limit" min="0" step="1" value="<?php echo esc_attr($extra_icon_free_limit); ?>" style="width:90px;">
+                        </div>
+                        <div>
+                            <label for="hn_extra_icon_price" style="display:block; font-size:11px; margin-bottom:3px;">Giá mỗi icon thêm (VNĐ)</label>
+                            <input type="number" id="hn_extra_icon_price" name="hn_extra_icon_price" min="0" step="1000" value="<?php echo esc_attr($extra_icon_price); ?>" style="width:130px;">
+                        </div>
+                        <?php if (!empty($product_var_attrs_map)): ?>
+                        <div>
+                            <label for="hn_extra_icon_cond_attr" style="display:block; font-size:11px; margin-bottom:3px;">Điều kiện áp dụng (Thuộc tính)</label>
+                            <select id="hn_extra_icon_cond_attr" name="hn_extra_icon_cond_attr" style="min-width:200px;">
+                                <option value="">Tất cả biến thể (Không giới hạn)</option>
+                                <?php foreach ($product_var_attrs_map as $attr_key => $attr_info): ?>
+                                    <option value="<?php echo esc_attr($attr_key); ?>" <?php selected($extra_icon_cond_attr, $attr_key); ?>><?php echo esc_html($attr_info['label']); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <?php endif; ?>
+                    </div>
+                    <?php if (!empty($product_var_attrs_map)): ?>
+                    <div id="hn-extra-icon-cond-terms-wrap" style="margin-top:10px; padding:8px 10px; background:#f9f9f9; border:1px solid #e2e4e7; border-radius:4px; display:<?php echo !empty($extra_icon_cond_attr) ? 'block' : 'none'; ?>;">
+                        <span style="display:block; font-size:11px; font-weight:600; margin-bottom:6px; color:#444;">Chỉ tính phụ thu khi biến thể thuộc các giá trị sau:</span>
+                        <div id="hn-extra-icon-cond-terms-list" style="display:flex; gap:12px; flex-wrap:wrap;"></div>
+                    </div>
+                    <?php endif; ?>
+                </div>
+                <p class="hn-meta-desc">Ví dụ: Miễn phí <strong>2</strong> icon đầu, từ icon thứ 3 trở đi cộng thêm <strong>10000</strong>đ/icon.</p>
             </td>
         </tr>
         <tr>
@@ -7137,6 +7271,41 @@ function hn_wizard_product_meta_box_cb($post)
         $styleSelect.on('change', updateDesignModeUI);
         $directModeSelect.on('change', updateDesignModeUI);
         updateDesignModeUI();
+
+        $('#hn_extra_icon_enable').on('change', function(){
+            if ($(this).is(':checked')) {
+                $('.hn-extra-icon-fields').show();
+            } else {
+                $('.hn-extra-icon-fields').hide();
+            }
+        });
+
+        var hnVarAttrsMap = <?php echo wp_json_encode($product_var_attrs_map); ?>;
+        var hnSavedCondTerms = <?php echo wp_json_encode(array_values($extra_icon_cond_terms)); ?>;
+        function renderExtraIconCondTerms() {
+            var attrKey = $('#hn_extra_icon_cond_attr').val() || '';
+            var $wrap = $('#hn-extra-icon-cond-terms-wrap');
+            var $list = $('#hn-extra-icon-cond-terms-list');
+            if (!$wrap.length || !$list.length) return;
+            $list.empty();
+            if (!attrKey || !hnVarAttrsMap[attrKey] || !hnVarAttrsMap[attrKey].terms.length) {
+                $wrap.hide();
+                return;
+            }
+            hnVarAttrsMap[attrKey].terms.forEach(function(t){
+                var checked = hnSavedCondTerms.indexOf(t.slug) !== -1 ? ' checked' : '';
+                var $lbl = $('<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;"></label>');
+                var $cb = $('<input type="checkbox" name="hn_extra_icon_cond_terms[]"' + checked + '>').val(t.slug);
+                $lbl.append($cb).append($('<span></span>').text(t.name));
+                $list.append($lbl);
+            });
+            $wrap.show();
+        }
+        $('#hn_extra_icon_cond_attr').on('change', function(){
+            hnSavedCondTerms = [];
+            renderExtraIconCondTerms();
+        });
+        renderExtraIconCondTerms();
 
         // Run when WooCommerce variation panel is loaded/reloaded via AJAX
         $(document).on('woocommerce_variations_loaded woocommerce_variations_added', function(){
@@ -7465,6 +7634,20 @@ add_action('woocommerce_process_product_meta', function ($post_id) {
     $icon_colorable = isset($_POST['hn_icon_colorable']) ? 'yes' : 'no';
     update_post_meta($post_id, '_hn_icon_colorable', $icon_colorable);
 
+    // Lưu cấu hình phụ thu thêm icon riêng cho sản phẩm
+    $extra_icon_enable = isset($_POST['hn_extra_icon_enable']) ? 'yes' : 'no';
+    update_post_meta($post_id, '_hn_extra_icon_enable', $extra_icon_enable);
+    $extra_icon_free_limit = isset($_POST['hn_extra_icon_free_limit']) ? absint($_POST['hn_extra_icon_free_limit']) : 2;
+    update_post_meta($post_id, '_hn_extra_icon_free_limit', $extra_icon_free_limit);
+    $extra_icon_price = isset($_POST['hn_extra_icon_price']) ? absint($_POST['hn_extra_icon_price']) : 10000;
+    update_post_meta($post_id, '_hn_extra_icon_price', $extra_icon_price);
+    $extra_icon_cond_attr = isset($_POST['hn_extra_icon_cond_attr']) ? sanitize_text_field($_POST['hn_extra_icon_cond_attr']) : '';
+    update_post_meta($post_id, '_hn_extra_icon_cond_attr', $extra_icon_cond_attr);
+    $extra_icon_cond_terms = (isset($_POST['hn_extra_icon_cond_terms']) && is_array($_POST['hn_extra_icon_cond_terms']))
+        ? array_values(array_map('sanitize_text_field', $_POST['hn_extra_icon_cond_terms']))
+        : [];
+    update_post_meta($post_id, '_hn_extra_icon_cond_terms', $extra_icon_cond_terms);
+
     // Lưu kiểu thiết kế và tọa độ thêu miếng thêu rời
     $design_style = isset($_POST['hn_design_style']) ? sanitize_text_field($_POST['hn_design_style']) : 'direct';
     update_post_meta($post_id, '_hn_design_style', $design_style);
@@ -7521,6 +7704,19 @@ add_action('save_post_product', function ($post_id) {
     if (isset($_POST['hn_wizard_product_meta_nonce'])) {
         $icon_colorable = isset($_POST['hn_icon_colorable']) ? 'yes' : 'no';
         update_post_meta($post_id, '_hn_icon_colorable', $icon_colorable);
+
+        $extra_icon_enable = isset($_POST['hn_extra_icon_enable']) ? 'yes' : 'no';
+        update_post_meta($post_id, '_hn_extra_icon_enable', $extra_icon_enable);
+        $extra_icon_free_limit = isset($_POST['hn_extra_icon_free_limit']) ? absint($_POST['hn_extra_icon_free_limit']) : 2;
+        update_post_meta($post_id, '_hn_extra_icon_free_limit', $extra_icon_free_limit);
+        $extra_icon_price = isset($_POST['hn_extra_icon_price']) ? absint($_POST['hn_extra_icon_price']) : 10000;
+        update_post_meta($post_id, '_hn_extra_icon_price', $extra_icon_price);
+        $extra_icon_cond_attr = isset($_POST['hn_extra_icon_cond_attr']) ? sanitize_text_field($_POST['hn_extra_icon_cond_attr']) : '';
+        update_post_meta($post_id, '_hn_extra_icon_cond_attr', $extra_icon_cond_attr);
+        $extra_icon_cond_terms = (isset($_POST['hn_extra_icon_cond_terms']) && is_array($_POST['hn_extra_icon_cond_terms']))
+            ? array_values(array_map('sanitize_text_field', $_POST['hn_extra_icon_cond_terms']))
+            : [];
+        update_post_meta($post_id, '_hn_extra_icon_cond_terms', $extra_icon_cond_terms);
 
         $design_style = isset($_POST['hn_design_style']) ? sanitize_text_field($_POST['hn_design_style']) : 'direct';
         update_post_meta($post_id, '_hn_design_style', $design_style);

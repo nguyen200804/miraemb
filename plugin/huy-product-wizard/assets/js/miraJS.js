@@ -440,8 +440,13 @@
         return count;
     }
     function getExtraIconPricing() {
-        const freeLimit = HN_WIZARD.extraIconFreeLimit !== undefined ? Math.max(0, Number(HN_WIZARD.extraIconFreeLimit) || 0) : 2;
-        const unitPrice = HN_WIZARD.extraIconPrice !== undefined ? Math.max(0, Number(HN_WIZARD.extraIconPrice) || 0) : 10000;
+        const currentVar = typeof getCurrentVariation === "function" ? getCurrentVariation() : null;
+        const freeLimit = currentVar && currentVar.extra_icon_free_limit !== undefined
+            ? Math.max(0, Number(currentVar.extra_icon_free_limit) || 0)
+            : (HN_WIZARD.extraIconFreeLimit !== undefined ? Math.max(0, Number(HN_WIZARD.extraIconFreeLimit) || 0) : 2);
+        const unitPrice = currentVar && currentVar.extra_icon_price !== undefined
+            ? Math.max(0, Number(currentVar.extra_icon_price) || 0)
+            : (HN_WIZARD.extraIconPrice !== undefined ? Math.max(0, Number(HN_WIZARD.extraIconPrice) || 0) : 10000);
         const totalIcons = getIconObjectsCount();
         const extraCount = Math.max(0, totalIcons - freeLimit);
         const extraFee = unitPrice > 0 ? extraCount * unitPrice : 0;
@@ -1267,6 +1272,7 @@
             previousVariationId = value.id;
             selectedVariationId = value.id;
             lastSelectedAttributes = Object.assign({}, selectedAttributes);
+            updateExtraIconNotice();
             if (HN_WIZARD.designStyle === "patch") {
                 renderVariationGraphics(value.graphics || []);
             } else {
